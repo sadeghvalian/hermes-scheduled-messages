@@ -1,0 +1,8 @@
+name: scheduled-messages
+version: "0.1.0"
+description: "Queue a message in any Hermes chat and send it once, at the time you choose. Each message is a one-shot Hermes cron job; an optional retry re-sends it 30 minutes later if the provider failed."
+author: Sadegh Valian
+license: MIT
+kind: standalone
+requires_hermes: ">=1.0.3"
+provides_tools: []
