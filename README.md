@@ -8,7 +8,7 @@ Made by **Sadegh Valian**.
 
 ![Scheduled Messages cover](docs/cover.png)
 
-![Scheduled Messages panel](docs/preview.png)
+![Scheduled Messages panel](docs/preview-english.png)
 
 ## How it works
 
