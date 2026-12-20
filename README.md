@@ -1,10 +1,12 @@
 # Scheduled Messages
 
-Queue a message in any Hermes chat and have it sent **once**, at the time you choose.
+Schedule a message in a Hermes chat for the time you choose.
 Useful when your credits run out mid-task: schedule "continue where you left off" for
 when they reset, and go to sleep.
 
 Made by **Sadegh Valian**.
+
+![Scheduled Messages cover](docs/cover.png)
 
 ![Scheduled Messages panel](docs/preview.png)
 
@@ -18,9 +20,12 @@ Made by **Sadegh Valian**.
 Each message is a one-shot, no-agent **Hermes cron job**. The job itself makes no model
 call; the only model call is the turn your message starts, in your own chat.
 
-**Retry in 30 min if it fails**: when the send fails for a temporary reason
-(rate limit, exhausted credits, provider outage, timeout), it is tried again 30 minutes
-later, up to 3 more times. A turn that ran but failed for other reasons is not repeated.
+**Optional retry** is off by default. If enabled, up to three retries are scheduled
+30 minutes apart only when the operating system cannot start the Hermes process due
+to temporary resource exhaustion. Once the process starts, any failure, including a
+rate limit or timeout, is considered ambiguous and is never retried automatically.
+Check the chat before deciding what to do: some actions may already have run.
+One-shot scheduling is not an exactly-once delivery guarantee.
 
 ## Install
 
@@ -50,7 +55,7 @@ app open **Capabilities → Plugins**, press **Rescan** and switch **Scheduled M
 ## Limits
 
 - The Hermes gateway must be running at the scheduled time. If the machine was off, the
-  message is sent once when the gateway comes back.
+  message may run when the gateway comes back, subject to cron catch-up settings.
 - A chat that is open in the app may need a refresh to show the new turn.
 - Scheduling needs an existing chat: send the first message before scheduling.
 

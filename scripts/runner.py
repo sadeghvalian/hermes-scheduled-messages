@@ -8,9 +8,8 @@ returns at once, so the cron script never runs into its timeout.
 
 ``deliver`` resumes the target session with the stored text, exactly like
 ``hermes chat --resume <session> --query-file <file> -Q``, then records the
-outcome. When the user ticked "retry" and the run failed for a temporary
-reason (rate limit, exhausted credits, provider outage), it books one more
-one-shot cron job 30 minutes later, up to ``max_attempts`` in total.
+outcome. Optional retries are limited to temporary OS process-creation failures.
+Any failure after process startup is ambiguous and is never retried automatically.
 
 Author: Sadegh Valian. License: MIT.
 """
@@ -18,7 +17,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -29,12 +27,6 @@ from pathlib import Path
 PLUGIN = "scheduled-messages"
 RETRY_DELAY_MINUTES = 30
 LOG_TAIL_CHARS = 4000
-# A failed turn worth retrying: the provider refused or was unreachable, not the task itself.
-TRANSIENT_RE = re.compile(
-    r"\b(429|5\d\d|rate[- ]?limit\w*|quota|credit\w*|billing|overload\w*|"
-    r"unavailable|timed? ?out|timeout|connection (?:error|reset|refused)|temporarily)\b",
-    re.IGNORECASE,
-)
 
 
 def _home() -> Path:
@@ -147,9 +139,18 @@ def deliver(message_id: str, repo: Path) -> None:
     argv = _hermes_argv(repo) + ["chat", "--resume", msg["session_id"], "--query-file", str(query), "-Q"]
     env = dict(os.environ, HERMES_HOME=str(home))
     env.pop("PYTHONPATH", None)
+    # Only a failure to spawn the child proves no Hermes turn has started.
+    # Once Popen succeeds, any later error is ambiguous, including 429 and timeouts.
+    spawn_error = None
     with open(log_path, "w", encoding="utf-8", errors="replace") as log:
-        code = subprocess.call(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                               env=env, cwd=str(Path.home()))
+        try:
+            process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log,
+                                       stderr=subprocess.STDOUT, env=env, cwd=str(Path.home()))
+        except OSError as exc:
+            spawn_error = exc
+            code = None
+        else:
+            code = process.wait()
     output = log_path.read_text(encoding="utf-8", errors="replace")[-LOG_TAIL_CHARS:]
 
     msg = _read(path)  # re-read: the user may have removed it meanwhile
@@ -169,9 +170,11 @@ def deliver(message_id: str, repo: Path) -> None:
         msg["last_error"] = None
     else:
         lines = [ln.strip() for ln in output.splitlines() if ln.strip()]
-        msg["last_error"] = (lines[-1] if lines else f"exit code {code}")[:300]
-        transient = code != 130 and bool(TRANSIENT_RE.search(output))
-        can_retry = msg.get("retry") and transient and msg["attempts"] < int(msg.get("max_attempts", 4))
+        msg["last_error"] = (str(spawn_error) if spawn_error else (lines[-1] if lines else f"exit code {code}"))[:300]
+        # EAGAIN/ENOMEM from process creation are explicitly pre-execution failures.
+        import errno
+        safe_to_retry = spawn_error is not None and spawn_error.errno in {errno.EAGAIN, errno.ENOMEM}
+        can_retry = msg.get("retry") and safe_to_retry and msg["attempts"] < int(msg.get("max_attempts", 4))
         if can_retry and msg.get("status") != "cancelled":
             try:
                 msg["job_id"] = _schedule_retry(home, msg, repo)
@@ -180,7 +183,7 @@ def deliver(message_id: str, repo: Path) -> None:
                 msg["status"] = "failed"
                 msg["last_error"] = f"retry could not be scheduled: {exc}"[:300]
         elif msg.get("status") != "cancelled":
-            msg["status"] = "failed"
+            msg["status"] = "failed" if spawn_error else "uncertain"
     _write(path, msg)
 
 

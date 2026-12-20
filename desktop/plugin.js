@@ -1,4 +1,4 @@
-// Scheduled Messages: queue a message for this chat and send it once at a set time.
+// Scheduled Messages: queue a message for this chat for a set time.
 // Author: Sadegh Valian. License: MIT.
 //
 // The clock button sits in the composer, next to Send. Each message becomes a
@@ -188,7 +188,8 @@ const STATUS = {
   sending: 'Sending…',
   sent: 'Sent',
   retrying: 'Retrying',
-  failed: 'Failed',
+  failed: 'Failed to start',
+  uncertain: 'Check chat — outcome unknown',
   cancelled: 'Cancelled'
 }
 
@@ -205,7 +206,8 @@ function Row({ msg, onRemove }) {
   let meta = `${STATUS[msg.status] || msg.status}`
   if (pending) meta = `${msg.status === 'retrying' ? 'Retry ' : ''}${fmtWhen(when)} · ${fmtIn(when)}`
   if (msg.status === 'sent' && msg.sent_at) meta = `Sent ${fmtWhen(new Date(msg.sent_at))}`
-  if (msg.status === 'failed') meta = `Failed${msg.attempts > 1 ? ` after ${msg.attempts} tries` : ''}`
+  if (msg.status === 'failed') meta = 'Failed to start'
+  if (msg.status === 'uncertain') meta = 'Outcome unknown · check chat before retrying'
 
   return jsxs('div', {
     className: 'smsg-row',
@@ -241,7 +243,7 @@ function Composer({ ctx, sessionId, onScheduled }) {
   const [text, setText] = useState('')
   const [quick, setQuick] = useState('1h')
   const [when, setWhen] = useState(() => toLocalInput(quickDate(QUICK[1])))
-  const [retry, setRetry] = useState(true)
+  const [retry, setRetry] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const textRef = useRef(null)
@@ -327,7 +329,7 @@ function Composer({ ctx, sessionId, onScheduled }) {
           setRetry(v => !v)
         },
         children: [
-          jsx('span', { children: 'Retry in 30 min if it fails' }),
+          jsx('span', { children: 'Retry in 30 min if the process cannot start' }),
           jsx('button', { type: 'button', role: 'switch', 'aria-checked': retry ? 'true' : 'false', className: 'smsg-switch' })
         ]
       }),
@@ -392,7 +394,7 @@ function ScheduleButton({ ctx }) {
         className: 'smsg-head',
         children: [
           jsx('span', { className: 'smsg-title', children: 'Schedule message' }),
-          jsx('span', { className: 'smsg-sub', children: pending.length ? `${pending.length} queued` : 'Sends once' })
+          jsx('span', { className: 'smsg-sub', children: pending.length ? `${pending.length} queued` : 'Scheduled attempt' })
         ]
       }),
       sessionId
@@ -429,7 +431,7 @@ function ScheduleButton({ ctx }) {
 export default {
   id: PLUGIN_ID,
   name: 'Scheduled Messages',
-  description: 'Queue a message in any chat and send it once at the time you choose. By Sadegh Valian.',
+  description: 'Queue a message in any chat and schedule a message for the time you choose. By Sadegh Valian.',
   register(ctx) {
     if (!Popover || !PopoverContent || !PopoverTrigger) return
     ctx.register({
